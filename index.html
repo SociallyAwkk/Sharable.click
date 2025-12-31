@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Sharable — Markdown Share</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="description" content="Sharable — write Markdown and share the full note instantly via the URL (compressed into the fragment)." />
+  <!-- simple SVG favicon (inline data URL) -->
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%230366d6'/%3E%3Ctext x='50' y='57' font-size='48' text-anchor='middle' font-family='Arial' fill='%23fff'%3ES%3C/text%3E%3C/svg%3E">
+  <style>
+    :root{
+      --bg: #ffffff;
+      --fg: #0b1220;
+      --panel: #f6f8fa;
+      --accent: #0366d6;
+      --btn-bg: #e8e8e8;
+      --btn-fg: #000000;
+      --textarea-bg: #ffffff;
+      --preview-bg: transparent;
+      --muted: #6b7280;
+    }
+
+    /* Dark theme variables applied when body.dark is present */
+    body.dark {
+      --bg: #0b1220;
+      --fg: #e6eef6;
+      --panel: #0f1720;
+      --accent: #58a6ff;
+      --btn-bg: #111827;
+      --btn-fg: #e6eef6;
+      --textarea-bg: #071124;
+      --preview-bg: transparent;
+      --muted: #9ca3af;
+    }
+
+    html,body { height:100%; margin:0; background:var(--bg); color:var(--fg); }
+    body { font-family: Arial, Helvetica, sans-serif; display:flex; height:100vh; }
+    #editor, #preview { width:50%; padding:12px; box-sizing:border-box; overflow:auto; background:var(--panel); }
+    textarea { width:100%; height:calc(100vh - 112px); box-sizing:border-box; font-family:monospace; font-size:14px; padding:8px; background:var(--textarea-bg); color:var(--fg); border:1px solid rgba(0,0,0,0.06); }
+    header { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px; }
+    .controls { display:flex; gap:8px; align-items:center; }
+    #rendered { max-width:900px; background:var(--preview-bg); }
+    button { padding:6px 10px; font-size:14px; background:var(--btn-bg); color:var(--btn-fg); border:1px solid rgba(0,0,0,0.06); border-radius:4px; cursor:pointer; }
+    button#themeToggle { font-size:16px; line-height:1; padding:6px 8px; }
+    button:active { transform:translateY(1px); }
+    a { color:var(--accent); }
+    .muted { color:var(--muted); }
+
+    /* Branding */
+    .brand { display:flex; align-items:center; gap:10px; font-weight:600; cursor:pointer; }
+    .brand svg { width:28px; height:28px; flex:0 0 28px; }
+    .brand .name { font-size:16px; letter-spacing:0.2px; }
+
+    /* small spacing rule for stripe button element to match other controls */
+    stripe-buy-button { display:inline-block; }
+
+    footer { position:fixed; right:12px; bottom:8px; font-size:12px; color:var(--muted); }
+
+    @media (max-width:800px) { #editor, #preview { width:100%; height:50vh; } textarea { height:calc(50vh - 112px); } footer { display:none; } }
+
+    /* preview-only layout: hide editor and make preview full width */
+    /* preview-only: keep the header (brand + controls) visible, hide the editor body and stack header above preview */
+    body.preview-only { flex-direction: column; }
+    body.preview-only #editor { width:100%; }
+    /* hide editor contents except the header so the top controls remain visible */
+    body.preview-only #editor textarea,
+    body.preview-only #editor .muted,
+    body.preview-only #editor label { display:none; }
+    body.preview-only #preview { width:100%; }
+    /* show the open-editor button when in preview-only */
+    body.preview-only #openEditor { display:inline-block; }
+    /* hide the word "Preview" when in preview-only mode for a cleaner look */
+    body.preview-only .preview-title { display:none; }
+
+    /* empty preview message styling */
+    .empty-preview { padding:18px; color:var(--muted); background:transparent; border-radius:6px; font-size:15px; }
+
+    /* help popup */
+    .help-popup { position:absolute; right:0; top:calc(100% + 8px); width:320px; background:var(--panel); color:var(--fg); border:1px solid rgba(0,0,0,0.06); box-shadow:0 6px 18px rgba(4,8,15,0.08); padding:12px; border-radius:8px; z-index:9999; display:none; pointer-events:auto; }
+    .help-popup[aria-hidden="false"] { display:block; }
+    .help-popup.open { display:block; z-index:9999; }
+    .help-popup h4 { margin:0 0 8px 0; font-size:14px; }
+    .help-popup p { margin:6px 0; font-size:13px; color:var(--muted); }
+    .help-popup code { background:rgba(0,0,0,0.04); padding:2px 4px; border-radius:4px; font-size:12px; }
+    /* ensure controls container is positioning context */
+    .controls { position:relative; }
+  </style>
+</head>
+<body>
+  <div id="editor">
+    <header>
+      <div class="brand" id="brandBtn" role="button" tabindex="0" title="Reset to welcome message">
+        <!-- inline SVG logo (minimal) -->
+        <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="0" y="0" width="24" height="24" rx="5" fill="#0366d6"></rect>
+          <text x="12" y="16" text-anchor="middle" font-size="12" font-family="Arial" fill="#fff">S</text>
+        </svg>
+        <div class="name">Sharable</div>
+      </div>
+      <div class="controls">
+        <button id="copyLink" title="Copy a editable link (editor and preview)" aria-label="Copy editable link">Copy Editable</button>
+        <button id="clear" title="Clears the note and opens editor if not open" aria-label="Clear note">Clear</button>
+        <!-- copy preview-only link (hides editor) -->
+        <button id="copyPreview" title="Copy a preview-only link (header + rendered note)" aria-label="Copy preview-only link">Copy Preview</button>
+        <!-- templates button -->
+        <button id="templatesBtn" type="button" title="Insert a template" aria-haspopup="dialog" aria-controls="templatesPopup">Templates</button>
+        <!-- help/info button to explain link types -->
+        <button id="linkHelp" type="button" title="About link types" aria-haspopup="dialog" aria-controls="linkHelpPopup">ℹ️</button>
+        <!-- help popup element placed inside controls so absolute positioning works -->
+        <div id="linkHelpPopup" class="help-popup" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="linkHelpTitle">
+          <h4 id="linkHelpTitle">Link types</h4>
+          <p><strong>Copy Editable</strong>: shares the full note (editor + content). Example: <code>https://sharable.click/#&lt;token&gt;</code></p>
+          <p><strong>Copy Preview</strong>: shares a clean preview-only URL that hides the editor and shows header + rendered note. Example: <code>https://sharable.click/#p:&lt;token&gt;</code></p>
+         <p class="muted">Tip: preview links preserve the compressed token; empty preview (<code>#p:</code>) shows a message instead of content.</p>
+          <div style="text-align:right;margin-top:6px;"><button id="closeLinkHelp">Close</button></div>
+        </div>
+        <!-- templates popup -->
+        <div id="templatesPopup" class="help-popup" role="dialog" aria-modal="false" aria-hidden="true" aria-labelledby="templatesTitle">
+          <h4 id="templatesTitle">Quick-start templates</h4>
+          <p><button class="templateItem" data-tpl="# Meeting — Agenda\n- Attendees\n- Notes\n- Actions">Meeting notes</button></p>
+          <p><button class="templateItem" data-tpl="# To do\n- [ ] Item 1\n- [ ] Item 2">To‑do</button></p>
+          <p><button class="templateItem" data-tpl="# Draft Title\n\nIntro paragraph...">Draft blog</button></p>
+          <p class="muted">Click a template to insert it into the editor.</p>
+          <div style="text-align:right;margin-top:6px;"><button id="closeTemplates">Close</button></div>
+        </div>
+        <!-- open editor (only shown in preview-only mode) -->
+        <button id="openEditor" style="display:none;">Open Editor</button>
+        <!-- theme toggle added -->
+        <button id="themeToggle" aria-pressed="false" title="Toggle dark mode">🌙</button>
+        <!-- Stripe buy button inserted into controls for easy access -->
+        <stripe-buy-button buy-button-id="buy_btn_1SjhtzBVS9LNCG7z2KVcQHqw" publishable-key="pk_live_51L3MtlBVS9LNCG7zJEDZ0FGM6YOKKQgSh5Kyam7WTYaDAZSUesixSagj6bddxARcHiAeFOgU2Dk3PVCJAG2Vr0pZ00EpGE1U6c"></stripe-buy-button>
+      </div>
+    </header>
+    <div class="muted" style="margin-bottom:8px;">Tip: the note is encoded into the URL fragment — copy the link to share instantly.</div>
+    <label for="md" class="sr-only" style="position:absolute;left:-9999px;top:auto;width:1px;height:1px;overflow:hidden;">Markdown editor</label>
+    <textarea id="md" placeholder="Type markdown here..."></textarea>
+  </div>
+  <div id="preview">
+    <header><strong class="preview-title">Preview</strong>
+    </header>
+     <div id="rendered"></div>
+   </div>
+
+  <footer>Sharable — <a href="https://sharable.click">sharable.click</a></footer>
+
+  <!-- Stripe Buy Button script to register the custom element -->
+  <script async src="https://js.stripe.com/v3/buy-button.js"></script>
+
+  <!-- LZ-String for compact URL-safe compression and marked for Markdown rendering -->
+  <script src="https://cdn.jsdelivr.net/npm/lz-string/libs/lz-string.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  <!-- DOMPurify to sanitize rendered HTML to prevent XSS -->
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@2.4.0/dist/purify.min.js"></script>
+
+  <script>
+    // Toggle preview-only layout (hides editor, expands preview)
+    function setPreviewOnly(enabled){
+      document.body.classList.toggle('preview-only', !!enabled);
+      // update openEditor visibility via CSS; ensure focus on preview
+      if(enabled){
+        // make sure preview is scrolled to top
+        const p = document.getElementById('preview'); if(p) p.scrollTop = 0;
+      }
+    }
+
+    // Build a preview URL using a compact hash prefix '#p:<token>'
+    // This keeps the link tidy (no query param) and is fully client-side.
+    function buildPreviewUrl(){
+      const raw = (location.hash && location.hash.startsWith('#')) ? location.hash.substring(1) : '';
+      // strip any existing preview prefixes if present
+      const token = raw.startsWith('p:') ? raw.substring(2) : (raw.startsWith('!') ? raw.substring(1) : raw);
+      return location.origin + location.pathname + location.search + '#p:' + token;
+    }
+
+    // Parse the fragment and detect preview intent and token
+    function parseFragment(){
+      const raw = (location.hash && location.hash.startsWith('#')) ? location.hash.substring(1) : '';
+      if(!raw) {
+        // also support legacy ?preview=1 with empty hash
+        try{ const u = new URL(location.href); if(u.searchParams.get('preview') === '1') return { preview: true, token: '' }; }catch(e){}
+        return { preview: false, token: '' };
+      }
+      // New compact format: p:<token>
+      if(raw.startsWith('p:')) return { preview: true, token: raw.substring(2) };
+      // Alternate short marker: !<token>
+      if(raw.startsWith('!')) return { preview: true, token: raw.substring(1) };
+      // Fallback: plain token in hash; still check query preview flag for backward compatibility
+      try{ const u = new URL(location.href); if(u.searchParams.get('preview') === '1') return { preview: true, token: raw }; }catch(e){}
+      return { preview: false, token: raw };
+    }
+
+    const copyPreviewBtn = document.getElementById('copyPreview');
+    const openEditorBtn = document.getElementById('openEditor');
+    if(copyPreviewBtn){
+      copyPreviewBtn.addEventListener('click', async ()=>{
+        try{
+          const url = buildPreviewUrl();
+           await navigator.clipboard.writeText(url);
+           const prev = copyPreviewBtn.textContent;
+           copyPreviewBtn.textContent = 'Copied';
+           setTimeout(()=>copyPreviewBtn.textContent = prev, 1200);
+         }catch(e){ alert('Copy failed: '+e); }
+       });
+     }
+
+    if(openEditorBtn){
+      openEditorBtn.addEventListener('click', ()=>{
+        // Remove preview prefix from the hash (p: or !) and clear preview query param
+        try{
+          const u = new URL(location.href);
+          const raw = (u.hash && u.hash.startsWith('#')) ? u.hash.substring(1) : '';
+          let token = raw;
+          if(raw.startsWith('p:')) token = raw.substring(2);
+          else if(raw.startsWith('!')) token = raw.substring(1);
+
+          // set the hash to the plain token (or empty)
+          if(token) u.hash = token; else u.hash = '';
+          u.searchParams.delete('preview');
+          history.replaceState(null,'', u.toString());
+        }catch(e){ /* ignore */ }
+        setPreviewOnly(false);
+      });
+    }
+
+    const textarea = document.getElementById('md');
+    const rendered = document.getElementById('rendered');
+    const copyBtn = document.getElementById('copyLink');
+    const clearBtn = document.getElementById('clear');
+    const themeToggle = document.getElementById('themeToggle');
+    const brandBtn = document.getElementById('brandBtn');
+
+    // default welcome text getter used in multiple places
+    function getDefaultWelcome(){
+      return '# Welcome to Sharable\n\nNotes are kept only in the URL — we don\'t store them. Share the link with anyone to let them read this note.\n\nQuick-start templates (click to insert):\n- Meeting notes\n- To do\n- Draft blog\n\nWhen ready, click "Copy Preview" to share a tidy, read-only link.';
+    }
+
+    // detect preview param on load and toggle UI accordingly (uses parseFragment)
+    function checkPreviewParam(){
+      return parseFragment().preview;
+    }
+
+    // Theme handling: persist user preference in localStorage and honor prefers-color-scheme when not set
+    (function(){
+      // if preview mode requested, apply immediately
+      if(checkPreviewParam()) setPreviewOnly(true);
+      const stored = localStorage.getItem('theme');
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      let theme = stored || (prefersDark ? 'dark' : 'light');
+
+      function applyTheme(t){
+        document.body.classList.toggle('dark', t === 'dark');
+        if(themeToggle){
+          themeToggle.textContent = t === 'dark' ? '☀️' : '🌙';
+          themeToggle.setAttribute('aria-pressed', t === 'dark' ? 'true' : 'false');
+        }
+      }
+
+      applyTheme(theme);
+
+      // If user changes system preference and they haven't explicitly set a theme, update automatically
+      try{
+        if(window.matchMedia){
+          window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => {
+            const storedNow = localStorage.getItem('theme');
+            if(!storedNow){
+              applyTheme(e.matches ? 'dark' : 'light');
+            }
+          });
+        }
+      }catch(e){ /* older browsers may not support addEventListener on media queries */ }
+
+      // Click toggles theme and saves explicit preference
+      if(themeToggle){
+        themeToggle.addEventListener('click', ()=>{
+          theme = document.body.classList.contains('dark') ? 'light' : 'dark';
+          localStorage.setItem('theme', theme);
+          applyTheme(theme);
+        });
+
+        // allow long-press or right-click to clear saved preference and revert to system default
+        themeToggle.addEventListener('contextmenu', (ev)=>{
+          ev.preventDefault();
+          localStorage.removeItem('theme');
+          theme = (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) ? 'dark' : 'light';
+          applyTheme(theme);
+        });
+      }
+    })();
+
+    function debounce(fn, wait){ let t; return (...a)=>{ clearTimeout(t); t=setTimeout(()=>fn(...a), wait); }; }
+
+    function encode(text){ return LZString.compressToEncodedURIComponent(text || ''); }
+    function decode(token){ try { return LZString.decompressFromEncodedURIComponent(token) || ''; } catch(e){ return ''; } }
+
+    function renderFromText(text){
+      try {
+        // Convert Markdown to HTML then sanitize it before injecting to DOM
+        const rawHtml = marked.parse(text || '');
+        // Use DOMPurify (if available) to sanitize; fall back to a safe text fallback
+        const clean = (typeof DOMPurify !== 'undefined' && DOMPurify.sanitize) ? DOMPurify.sanitize(rawHtml) : rawHtml;
+        rendered.innerHTML = clean;
+      } catch(e){
+        rendered.textContent = text;
+      }
+    }
+
+    function updateHashFromEditor(){
+      const token = encode(textarea.value);
+      if (token) location.hash = token;
+      else history.replaceState(null, '', location.pathname + location.search);
+      renderFromText(textarea.value);
+    }
+
+    const debouncedUpdate = debounce(updateHashFromEditor, 250);
+    textarea.addEventListener('input', debouncedUpdate);
+
+    function loadFromHash(){
+      const parsed = parseFragment();
+      const hashToken = parsed.token || '';
+      // If preview requested but no token present, show a friendly empty-preview message
+      if(parsed.preview && !hashToken){
+        textarea.value = '';
+        // show an accessible message in the preview pane (sanitized)
+        const msg = '<div class="empty-preview">No note to preview. Create a note in the editor and copy a preview link.</div>';
+        const clean = (typeof DOMPurify !== 'undefined' && DOMPurify.sanitize) ? DOMPurify.sanitize(msg) : msg;
+        rendered.innerHTML = clean;
+        setPreviewOnly(true);
+        return;
+      }
+
+      if (!hashToken) {
+        textarea.value = getDefaultWelcome();
+      } else {
+        const decoded = decode(hashToken);
+        textarea.value = decoded !== null ? decoded : '';
+      }
+      renderFromText(textarea.value);
+      // respect preview flag when hash loads/changes
+      setPreviewOnly(parsed.preview);
+    }
+
+    copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(location.href);
+        const prev = copyBtn.textContent;
+        copyBtn.textContent = 'Copied';
+        setTimeout(()=>copyBtn.textContent = prev, 1200);
+      } catch(e) {
+        alert('Copy failed: ' + e);
+      }
+    });
+
+    clearBtn.addEventListener('click', () => {
+      textarea.value = '';
+      updateHashFromEditor();
+    });
+
+    window.addEventListener('hashchange', loadFromHash);
+
+    // initial load
+    loadFromHash();
+
+    // Brand button behavior: reset editor to default welcome when clicked or activated by keyboard
+    if(brandBtn){
+      brandBtn.addEventListener('click', ()=>{
+        textarea.value = getDefaultWelcome();
+        updateHashFromEditor();
+        setPreviewOnly(false);
+      });
+      brandBtn.addEventListener('keydown', (e)=>{
+        if(e.key === 'Enter' || e.key === ' '){ e.preventDefault(); brandBtn.click(); }
+      });
+    }
+
+    // Link help popup behavior - guard elements and focus safely
+    (function(){
+      const linkHelpBtn = document.getElementById('linkHelp');
+      const linkHelpPopup = document.getElementById('linkHelpPopup');
+      const closeLinkHelp = document.getElementById('closeLinkHelp');
+      if(!linkHelpBtn || !linkHelpPopup) return;
+
+      // helper to open/close
+      function setOpen(open){
+        linkHelpPopup.classList.toggle('open', !!open);
+        linkHelpPopup.setAttribute('aria-hidden', open ? 'false' : 'true');
+        linkHelpBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if(open){
+          if(closeLinkHelp && typeof closeLinkHelp.focus === 'function') closeLinkHelp.focus();
+        } else {
+          linkHelpBtn.focus();
+        }
+      }
+
+      // toggle on button click
+      linkHelpBtn.addEventListener('click', (ev)=>{
+        ev.stopPropagation();
+        setOpen(!linkHelpPopup.classList.contains('open'));
+      });
+
+      // close on close button
+      if(closeLinkHelp) closeLinkHelp.addEventListener('click', ()=> setOpen(false));
+
+      // close when clicking outside the popup
+      document.addEventListener('mousedown', (ev)=>{
+        if(!linkHelpPopup.classList.contains('open')) return;
+        if(!linkHelpPopup.contains(ev.target) && ev.target !== linkHelpBtn){ setOpen(false); }
+      });
+
+      // close on Escape
+      document.addEventListener('keydown', (ev)=>{ if(ev.key === 'Escape' && linkHelpPopup.classList.contains('open')) setOpen(false); });
+    })();
+
+    // Templates popup behavior
+    (function(){
+      const tplBtn = document.getElementById('templatesBtn');
+      const tplPopup = document.getElementById('templatesPopup');
+      const closeTpl = document.getElementById('closeTemplates');
+      if(!tplBtn || !tplPopup) return;
+      function setTplOpen(open){
+        tplPopup.classList.toggle('open', !!open);
+        tplPopup.setAttribute('aria-hidden', open ? 'false' : 'true');
+        if(open){
+          // position near button
+          try{
+            const rect = tplBtn.getBoundingClientRect();
+            const popupWidth = 320;
+            const left = Math.min(Math.max(8, rect.right - popupWidth), window.innerWidth - popupWidth - 8);
+            tplPopup.style.position = 'fixed';
+            tplPopup.style.top = (rect.bottom + 8) + 'px';
+            tplPopup.style.left = left + 'px';
+          }catch(e){}
+        } else { tplPopup.style.top=''; tplPopup.style.left=''; }
+      }
+      tplBtn.addEventListener('click', (e)=>{ e.stopPropagation(); setTplOpen(!tplPopup.classList.contains('open')); });
+      if(closeTpl) closeTpl.addEventListener('click', ()=> setTplOpen(false));
+      document.addEventListener('mousedown', (ev)=>{ if(!tplPopup.classList.contains('open')) return; if(!tplPopup.contains(ev.target) && ev.target !== tplBtn) setTplOpen(false); });
+      document.addEventListener('keydown', (ev)=>{ if(ev.key === 'Escape' && tplPopup.classList.contains('open')) setTplOpen(false); });
+
+      // insert template handler
+      tplPopup.addEventListener('click', (ev)=>{
+        const btn = ev.target.closest && ev.target.closest('.templateItem');
+        if(!btn) return;
+        let tpl = btn.getAttribute('data-tpl') || '';
+        if(tpl !== ''){
+          // convert escaped "\\n" sequences into real newlines, in case attributes contain literal backslash-n
+          tpl = tpl.replace(/\\n/g, '\n');
+          textarea.value = tpl;
+          updateHashFromEditor();
+          setTplOpen(false);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>
+
